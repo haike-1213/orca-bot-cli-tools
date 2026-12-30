@@ -1,0 +1,41 @@
+{
+  "manifestVersion": 2,
+  "id": "bot-cli-tools",
+  "name": "Bot CLI 工具",
+  "version": "0.1.0",
+  "description": "注册本机 CLI 工具路径与说明，供侧栏管理，并让 Bot / Agent 通过 skill 与固定 JSON 注册表直接读取使用。",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "bot-cli-tools",
+        "title": "Bot CLI 工具",
+        "icon": "terminal",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "bot-cli-tools",
+        "text": "CLI",
+        "tooltip": "已注册的 Bot CLI 工具",
+        "alignment": "left"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
+}
