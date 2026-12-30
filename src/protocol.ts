@@ -52,9 +52,33 @@ declare module 'orca' {
       output: RegistryState
     }
     'cliTools.probe': { input: { id?: string }; output: { results: ProbeResult[] } }
+    /** Runs `orca plugin update` for this plugin (or installs from GitHub if missing). */
+    'cliTools.updatePlugin': {
+      output: {
+        ok: boolean
+        status: 'updated' | 'up-to-date' | 'approval_required' | 'error'
+        pluginKey?: string
+        version?: string
+        previousVersion?: string
+        message: string
+        approveCommand?: string
+      }
+    }
+    /** Compares installed version with GitHub main `orca-plugin.json`. */
+    'cliTools.checkUpdate': {
+      output: {
+        ok: boolean
+        available: boolean
+        currentVersion: string
+        latestVersion: string | null
+        pluginKey?: string
+        message: string
+        checkedAt: number
+      }
+    }
   }
 
-  interface PluginEvents {
+  interface PluginPanelEvents {
     'cliTools.changed': RegistryState
   }
 }

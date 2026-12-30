@@ -6,6 +6,7 @@ import {
   Callout,
   Checkbox,
   Heading,
+  IconButton,
   Input,
   plugin,
   read,
@@ -24,6 +25,14 @@ const state = atom<RegistryState | null>(null)
 const loading = atom(false)
 const saving = atom(false)
 const probing = atom(false)
+const updatingPlugin = atom(false)
+const updateCheckLoading = atom(false)
+const updateCheck = atom<{
+  available: boolean
+  currentVersion: string
+  latestVersion: string | null
+  message: string
+} | null>(null)
 const error = atom<string | null>(null)
 const notice = atom<string | null>(null)
 const probes = atom<Record<string, ProbeResult>>({})
@@ -96,6 +105,50 @@ async function refreshState(): Promise<void> {
     set(error, err instanceof Error ? err.message : String(err))
   } finally {
     set(loading, false)
+  }
+}
+
+async function checkPluginUpdate(options: { quiet?: boolean } = {}): Promise<void> {
+  set(updateCheckLoading, true)
+  try {
+    const result = await plugin.request('cliTools.checkUpdate')
+    set(updateCheck, {
+      available: result.available,
+      currentVersion: result.currentVersion,
+      latestVersion: result.latestVersion,
+      message: result.message
+    })
+    if (!options.quiet && result.ok && !result.available) {
+      set(notice, result.message)
+    }
+    if (!options.quiet && !result.ok && result.message) {
+      set(error, result.message)
+    }
+  } catch (err) {
+    if (!options.quiet) {
+      set(error, err instanceof Error ? err.message : String(err))
+    }
+  } finally {
+    set(updateCheckLoading, false)
+  }
+}
+
+async function updatePlugin(): Promise<void> {
+  set(updatingPlugin, true)
+  set(error, null)
+  set(notice, null)
+  try {
+    const result = await plugin.request('cliTools.updatePlugin')
+    if (result.ok) {
+      set(notice, result.message)
+      await checkPluginUpdate({ quiet: true })
+    } else {
+      set(error, result.message)
+    }
+  } catch (err) {
+    set(error, err instanceof Error ? err.message : String(err))
+  } finally {
+    set(updatingPlugin, false)
   }
 }
 
@@ -182,27 +235,58 @@ async function probeTools(id?: string): Promise<void> {
   }
 }
 
-export function Panel(_ctx: PanelContext) {
+export function setup(ctx: PanelContext): void {
+  ctx.subscriptions.push(
+    plugin.on('cliTools.changed', (payload) => {
+      set(state, payload)
+    })
+  )
+  const updateTimer = setInterval(() => {
+    void checkPluginUpdate({ quiet: true })
+  }, 6 * 60 * 60_000)
+  ctx.subscriptions.push({
+    dispose: () => clearInterval(updateTimer)
+  })
+  void refreshState()
+  void checkPluginUpdate({ quiet: true })
+}
+
+export default function Panel() {
   const snapshot = read(state)
-  const busy = read(loading) || read(saving) || read(probing)
+  const isUpdatingPlugin = read(updatingPlugin)
+  const pluginUpdate = read(updateCheck)
+  const isUpdateCheckLoading = read(updateCheckLoading)
+  const busy = read(loading) || read(saving) || read(probing) || isUpdatingPlugin
   const tools = snapshot?.tools ?? []
   const enabledCount = tools.filter((tool) => tool.enabled).length
 
-  if (!snapshot && !read(loading) && !read(error)) {
-    void refreshState()
-  }
-
   return (
-    <Stack gap="md" padding="md">
+    <Stack gap="md">
       <Row justify="between" align="center">
-        <Stack gap="xs">
-          <Heading size="md">Bot CLI 工具</Heading>
-          <Text size="xs" muted>
-            注册本机 CLI，Bot 通过 `~/.bot-cli-tools/registry.json` 直接读取使用
-          </Text>
-        </Stack>
+        <Row gap="xs" align="center">
+          <Heading level={3}>Bot CLI 工具</Heading>
+          {pluginUpdate?.available ? (
+            <Badge tone="warning">新版本 {pluginUpdate.latestVersion}</Badge>
+          ) : pluginUpdate?.currentVersion ? (
+            <Badge tone="neutral">v{pluginUpdate.currentVersion}</Badge>
+          ) : null}
+        </Row>
         <Row gap="xs" align="center">
           {busy ? <Spinner label="处理中" labelHidden={true} /> : null}
+          <IconButton
+            icon="download"
+            label="更新插件"
+            tooltip={
+              pluginUpdate?.available
+                ? `${pluginUpdate.message}；点击立即更新`
+                : isUpdateCheckLoading
+                  ? '正在检查更新…'
+                  : pluginUpdate?.message || '运行 orca plugin update，从原安装源拉取最新版'
+            }
+            size="sm"
+            disabled={busy}
+            onPress={() => void updatePlugin()}
+          />
           <Button size="xs" variant="ghost" disabled={busy} onPress={() => void refreshState()}>
             刷新
           </Button>
@@ -214,6 +298,19 @@ export function Panel(_ctx: PanelContext) {
           </Button>
         </Row>
       </Row>
+
+      {pluginUpdate?.available ? (
+        <Callout tone="warning" title={`有新版本 ${pluginUpdate.latestVersion}`} icon="download">
+          <Stack gap="xs">
+            <Text size="sm">
+              当前 {pluginUpdate.currentVersion}，可一键更新到 {pluginUpdate.latestVersion}。
+            </Text>
+            <Button size="sm" icon="download" disabled={busy} onPress={() => void updatePlugin()}>
+              {isUpdatingPlugin ? '更新中…' : '立即更新'}
+            </Button>
+          </Stack>
+        </Callout>
+      ) : null}
 
       {snapshot ? (
         <Box background="card" padding="md" radius="md" border gap="xs">

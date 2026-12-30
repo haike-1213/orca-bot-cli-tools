@@ -8,6 +8,7 @@ Orca 侧栏插件：把常用本机 CLI 注册成一份固定 JSON，Bot / Agent
 - 写入 `%USERPROFILE%\.bot-cli-tools\registry.json`（macOS/Linux：`~/.bot-cli-tools/registry.json`）
 - 同步生成 `FOR_AGENTS.md`，方便 Agent 浏览
 - 仓库内附带 skill：`skills/bot-cli-tools`
+- 面板标题旁「更新插件」：执行 `orca plugin update`；对照 GitHub `main` 版本并提示升级
 
 Bot 使用方式：读注册表 → 按 `id` / 标签选工具 → 执行 `command` + 默认 `args`。
 

@@ -101,7 +101,7 @@ export function writeRegistry(
       .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
   }
   fs.writeFileSync(registryPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
-  writeSkillHint(next, resolveSkillHintPath())
+  writeSkillHint(next, path.join(dir, SKILL_HINT_FILE_NAME), registryPath)
   return next
 }
 
@@ -111,7 +111,7 @@ export function toPublicState(
 ): RegistryState {
   return {
     registryPath,
-    skillHintPath: resolveSkillHintPath(),
+    skillHintPath: path.join(path.dirname(registryPath), SKILL_HINT_FILE_NAME),
     version: registry.version,
     updatedAt: registry.updatedAt,
     tools: registry.tools
@@ -190,13 +190,17 @@ export function slugify(name: string): string {
   return ascii || `tool-${Date.now().toString(36)}`
 }
 
-function writeSkillHint(registry: StoredRegistry, hintPath: string): void {
+function writeSkillHint(
+  registry: StoredRegistry,
+  hintPath: string,
+  registryPath = resolveRegistryPath()
+): void {
   const enabled = registry.tools.filter((tool) => tool.enabled)
   const lines = [
     '# Bot CLI Tools registry',
     '',
     'This file is maintained by the Orca plugin **Bot CLI 工具**.',
-    `Registry JSON: \`${resolveRegistryPath()}\``,
+    `Registry JSON: \`${registryPath}\``,
     '',
     '## Enabled tools',
     ''

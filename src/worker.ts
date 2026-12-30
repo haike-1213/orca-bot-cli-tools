@@ -11,6 +11,9 @@ import {
   upsertTool,
   writeRegistry
 } from './registry'
+import { checkSelfUpdate, updateSelfPlugin } from './self-update'
+
+const UPDATE_NOTIFIED_KEY = 'updateNotifiedVersion'
 
 /** Orca validates panel RPC answers with z.json(); `undefined` fields are rejected. */
 function asPluginJson<T>(value: T): T {
@@ -51,6 +54,14 @@ async function updateStatusBar(orca: OrcaWorkerApi, state: RegistryState): Promi
   }
 }
 
+async function notify(orca: OrcaWorkerApi, title: string, body: string): Promise<void> {
+  try {
+    await orca.host.call('notifications.show', { title, body })
+  } catch {
+    // optional
+  }
+}
+
 function probeCommand(command: string): { ok: boolean; detail: string } {
   const trimmed = command.trim()
   if (!trimmed) return { ok: false, detail: '命令为空' }
@@ -69,7 +80,6 @@ function probeCommand(command: string): { ok: boolean; detail: string } {
     }
   }
 
-  // Command name on PATH — we only confirm it is non-empty; agents resolve PATH at runtime.
   return { ok: true, detail: '将按 PATH / shell 解析（未验证是否在 PATH 中）' }
 }
 
@@ -77,9 +87,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('cliTools.getState', async () => asPluginJson(loadState()))
 
   orca.panels.handle('cliTools.upsert', async (input) =>
-    asPluginJson(
-      persistAndBroadcast(orca, (current) => upsertTool(current, input))
-    )
+    asPluginJson(persistAndBroadcast(orca, (current) => upsertTool(current, input)))
   )
 
   orca.panels.handle('cliTools.remove', async ({ id }) =>
@@ -87,9 +95,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   )
 
   orca.panels.handle('cliTools.setEnabled', async ({ id, enabled }) =>
-    asPluginJson(
-      persistAndBroadcast(orca, (current) => setToolEnabled(current, id, enabled))
-    )
+    asPluginJson(persistAndBroadcast(orca, (current) => setToolEnabled(current, id, enabled)))
   )
 
   orca.panels.handle('cliTools.probe', async (input = {}) => {
@@ -109,9 +115,40 @@ export default function activate(orca: OrcaWorkerApi): void {
     return asPluginJson({ results })
   })
 
+  orca.panels.handle('cliTools.updatePlugin', async () => {
+    const result = await updateSelfPlugin()
+    if (result.ok) {
+      void notify(orca, 'Bot CLI 工具已更新', result.message)
+      if (result.status === 'updated' && result.version) {
+        await orca.storage.set(UPDATE_NOTIFIED_KEY, result.version)
+      }
+    }
+    return asPluginJson(result)
+  })
+
+  orca.panels.handle('cliTools.checkUpdate', async () => asPluginJson(await checkSelfUpdate()))
+
+  async function maybeNotifyUpdateAvailable(): Promise<void> {
+    try {
+      const check = await checkSelfUpdate()
+      if (!check.ok || !check.available || !check.latestVersion) return
+      const already = await orca.storage.get(UPDATE_NOTIFIED_KEY)
+      if (already === check.latestVersion) return
+      await orca.storage.set(UPDATE_NOTIFIED_KEY, check.latestVersion)
+      void notify(
+        orca,
+        'Bot CLI 工具有新版本',
+        `${check.message}\n打开面板点「更新插件」即可升级。`
+      )
+    } catch {
+      // optional
+    }
+  }
+
   try {
     void updateStatusBar(orca, loadState())
   } catch {
     // registry may be missing on first launch
   }
+  void maybeNotifyUpdateAvailable()
 }

@@ -39,6 +39,15 @@ const requests: MockRequests = {
       { id: 'jq', command: state.tools[0].command, ok: true, detail: '路径存在' },
       { id: 'ffmpeg', command: 'ffmpeg', ok: true, detail: '将按 PATH / shell 解析（未验证是否在 PATH 中）' }
     ]
+  },
+  'cliTools.checkUpdate': {
+    ok: true,
+    available: false,
+    currentVersion: '0.1.1',
+    latestVersion: '0.1.1',
+    pluginKey: 'local.bot-cli-tools',
+    message: '已是最新 0.1.1',
+    checkedAt: 0
   }
 }
 
