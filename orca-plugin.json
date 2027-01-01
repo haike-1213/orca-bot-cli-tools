@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "bot-cli-tools",
   "name": "Bot CLI 工具",
-  "version": "0.1.1",
-  "description": "注册本机 CLI 工具路径与说明，供侧栏管理；Bot 可读注册表；支持检查并一键更新插件。",
+  "version": "0.1.4",
+  "description": "注册本机 CLI 工具路径与说明，供侧栏管理；可配置扫描目录自动识别；按说明.txt「分组」分区展示；Bot 可读注册表；支持检查并一键更新插件。",
   "license": "MIT",
   "engines": {
     "orca": ">=1.4.300"

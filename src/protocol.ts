@@ -10,14 +10,28 @@ export type CliTool = {
   /** Optional working directory when launching the tool. */
   cwd: string | null
   description: string
+  /** Display group from 说明.txt `分组` (empty = 未分组). */
+  group: string
   tags: string[]
   enabled: boolean
   updatedAt: string
 }
 
+export type ScanSummary = {
+  scanRoots: string[]
+  discovered: number
+  added: number
+  updated: number
+  skipped: number
+  missingRoots: string[]
+}
+
 export type RegistryState = {
   registryPath: string
   skillHintPath: string
+  configPath: string
+  scanRoots: string[]
+  autoScanOnStart: boolean
   version: number
   updatedAt: string
   tools: CliTool[]
@@ -41,6 +55,7 @@ declare module 'orca' {
         args?: string[]
         cwd?: string | null
         description?: string
+        group?: string
         tags?: string[]
         enabled?: boolean
       }
@@ -52,6 +67,16 @@ declare module 'orca' {
       output: RegistryState
     }
     'cliTools.probe': { input: { id?: string }; output: { results: ProbeResult[] } }
+    /** Persist configurable scan directories used for auto-discovery. */
+    'cliTools.setScanRoots': {
+      input: { scanRoots: string[]; autoScanOnStart?: boolean }
+      output: RegistryState
+    }
+    /** Scan configured directories and merge discovered CLIs into the registry. */
+    'cliTools.scanRoots': {
+      input: { scanRoots?: string[] }
+      output: { state: RegistryState; summary: ScanSummary }
+    }
     /** Runs `orca plugin update` for this plugin (or installs from GitHub if missing). */
     'cliTools.updatePlugin': {
       output: {

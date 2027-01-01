@@ -4,6 +4,9 @@ import type { RegistryState } from './protocol'
 const state: RegistryState = {
   registryPath: 'C:/Users/demo/.bot-cli-tools/registry.json',
   skillHintPath: 'C:/Users/demo/.bot-cli-tools/FOR_AGENTS.md',
+  configPath: 'C:/Users/demo/.bot-cli-tools/config.json',
+  scanRoots: ['D:/fm/工具/CLI'],
+  autoScanOnStart: true,
   version: 1,
   updatedAt: '2026-12-31T00:00:00.000Z',
   tools: [
@@ -14,6 +17,7 @@ const state: RegistryState = {
       args: [],
       cwd: null,
       description: 'JSON 处理',
+      group: '数据与结构化',
       tags: ['json'],
       enabled: true,
       updatedAt: '2026-12-31T00:00:00.000Z'
@@ -25,6 +29,7 @@ const state: RegistryState = {
       args: ['-hide_banner'],
       cwd: null,
       description: '音视频转换',
+      group: '音视频与媒体',
       tags: ['media'],
       enabled: false,
       updatedAt: '2026-12-31T00:00:00.000Z'
@@ -34,6 +39,18 @@ const state: RegistryState = {
 
 const requests: MockRequests = {
   'cliTools.getState': state,
+  'cliTools.setScanRoots': state,
+  'cliTools.scanRoots': {
+    state,
+    summary: {
+      scanRoots: state.scanRoots,
+      discovered: 2,
+      added: 2,
+      updated: 0,
+      skipped: 0,
+      missingRoots: []
+    }
+  },
   'cliTools.probe': {
     results: [
       { id: 'jq', command: state.tools[0].command, ok: true, detail: '路径存在' },
@@ -43,10 +60,10 @@ const requests: MockRequests = {
   'cliTools.checkUpdate': {
     ok: true,
     available: false,
-    currentVersion: '0.1.1',
-    latestVersion: '0.1.1',
+    currentVersion: '0.1.2',
+    latestVersion: '0.1.2',
     pluginKey: 'local.bot-cli-tools',
-    message: '已是最新 0.1.1',
+    message: '已是最新 0.1.2',
     checkedAt: 0
   }
 }

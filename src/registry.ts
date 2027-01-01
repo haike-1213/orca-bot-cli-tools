@@ -1,10 +1,16 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {
+  DEFAULT_SCAN_ROOT,
+  REGISTRY_DIR_NAME,
+  readConfig,
+  resolveConfigPath
+} from './config'
 import type { CliTool, RegistryState } from './protocol'
 
 export const REGISTRY_VERSION = 1
-export const REGISTRY_DIR_NAME = '.bot-cli-tools'
+export { REGISTRY_DIR_NAME }
 export const REGISTRY_FILE_NAME = 'registry.json'
 export const SKILL_HINT_FILE_NAME = 'FOR_AGENTS.md'
 
@@ -59,6 +65,7 @@ function normalizeTool(raw: unknown): CliTool | null {
     args: asStringArray(item.args),
     cwd: cwdRaw || null,
     description: asString(item.description).trim(),
+    group: asString(item.group).trim(),
     tags: asStringArray(item.tags).map((tag) => tag.trim()).filter(Boolean),
     enabled: item.enabled !== false,
     updatedAt: asString(item.updatedAt) || new Date().toISOString()
@@ -109,9 +116,14 @@ export function toPublicState(
   registry: StoredRegistry,
   registryPath = resolveRegistryPath()
 ): RegistryState {
+  const configPath = resolveConfigPath(path.dirname(registryPath))
+  const config = readConfig(configPath)
   return {
     registryPath,
     skillHintPath: path.join(path.dirname(registryPath), SKILL_HINT_FILE_NAME),
+    configPath,
+    scanRoots: config.scanRoots.length ? config.scanRoots : [DEFAULT_SCAN_ROOT],
+    autoScanOnStart: config.autoScanOnStart,
     version: registry.version,
     updatedAt: registry.updatedAt,
     tools: registry.tools
@@ -127,6 +139,7 @@ export function upsertTool(
     args?: string[]
     cwd?: string | null
     description?: string
+    group?: string
     tags?: string[]
     enabled?: boolean
   }
@@ -148,6 +161,7 @@ export function upsertTool(
     args: (input.args ?? []).map((arg) => String(arg)),
     cwd: input.cwd?.trim() || null,
     description: (input.description ?? '').trim(),
+    group: (input.group ?? '').trim(),
     tags: (input.tags ?? []).map((tag) => tag.trim()).filter(Boolean),
     enabled: input.enabled !== false,
     updatedAt: new Date().toISOString()
@@ -207,7 +221,10 @@ function writeSkillHint(
   ]
 
   if (!enabled.length) {
-    lines.push('_No enabled tools yet. Open the Bot CLI 工具 panel to add some._', '')
+    lines.push(
+      '_No enabled tools yet. Open the Bot CLI 工具 panel and click 「扫描目录」, or add tools manually._',
+      ''
+    )
   } else {
     for (const tool of enabled) {
       lines.push(`### ${tool.name} (\`${tool.id}\`)`)
@@ -215,19 +232,27 @@ function writeSkillHint(
       lines.push(`- command: \`${tool.command}\``)
       if (tool.args.length) lines.push(`- default args: \`${JSON.stringify(tool.args)}\``)
       if (tool.cwd) lines.push(`- cwd: \`${tool.cwd}\``)
+      if (tool.group) lines.push(`- group: ${tool.group}`)
       if (tool.tags.length) lines.push(`- tags: ${tool.tags.join(', ')}`)
       if (tool.description) lines.push(`- notes: ${tool.description}`)
       lines.push('')
     }
   }
 
+  const config = readConfig(path.join(path.dirname(hintPath), 'config.json'))
+  lines.push('## Scan roots', '')
+  for (const root of config.scanRoots) {
+    lines.push(`- \`${root}\``)
+  }
   lines.push(
+    '',
     '## How agents should use this',
     '',
     '1. Read `registry.json` next to this file.',
     '2. Pick an enabled tool by `id` or `name`.',
     '3. Run `command` (+ default `args`) with any extra task-specific arguments.',
     '4. Prefer the absolute `command` path when present; do not invent alternate binaries.',
+    '5. Tools tagged `auto-scan` were discovered from the scan roots above.',
     ''
   )
 

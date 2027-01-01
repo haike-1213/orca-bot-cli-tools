@@ -28,13 +28,16 @@ test('upsert and remove tools round-trip through disk', () => {
       command: 'C:\\tools\\jq.exe',
       args: ['-r'],
       description: 'JSON processor',
+      group: '数据与结构化',
       tags: ['json']
     })
     registry = writeRegistry(registry, registryPath)
 
     const text = fs.readFileSync(registryPath, 'utf8')
     assert.ok(text.includes('"id": "jq"'))
-    assert.ok(fs.existsSync(path.join(dir, 'FOR_AGENTS.md')))
+    assert.ok(text.includes('"group": "数据与结构化"'))
+    const hint = fs.readFileSync(path.join(dir, 'FOR_AGENTS.md'), 'utf8')
+    assert.ok(hint.includes('group: 数据与结构化'))
 
     registry = setToolEnabled(registry, 'jq', false)
     registry = writeRegistry(registry, registryPath)

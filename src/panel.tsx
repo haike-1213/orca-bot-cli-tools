@@ -45,8 +45,16 @@ const draftCommand = atom('')
 const draftArgs = atom('')
 const draftCwd = atom('')
 const draftDescription = atom('')
+const draftGroup = atom('')
 const draftTags = atom('')
 const draftEnabled = atom(true)
+const scanning = atom(false)
+const draftScanRoots = atom('D:\\fm\\工具\\CLI')
+const draftAutoScanOnStart = atom(true)
+const settingsOpen = atom(false)
+/** null = group tiles home; otherwise drill into that group. */
+const selectedGroup = atom<string | null>(null)
+const UNGROUPED_LABEL = '未分组'
 
 function resetForm(): void {
   set(formOpen, false)
@@ -57,6 +65,7 @@ function resetForm(): void {
   set(draftArgs, '')
   set(draftCwd, '')
   set(draftDescription, '')
+  set(draftGroup, '')
   set(draftTags, '')
   set(draftEnabled, true)
 }
@@ -65,6 +74,19 @@ function beginCreate(): void {
   resetForm()
   set(formOpen, true)
   set(draftEnabled, true)
+  const group = read(selectedGroup)
+  if (group && group !== UNGROUPED_LABEL) set(draftGroup, group)
+}
+
+function openGroup(group: string): void {
+  resetForm()
+  set(settingsOpen, false)
+  set(selectedGroup, group)
+}
+
+function backToGroups(): void {
+  resetForm()
+  set(selectedGroup, null)
 }
 
 function beginEdit(tool: CliTool): void {
@@ -76,6 +98,7 @@ function beginEdit(tool: CliTool): void {
   set(draftArgs, tool.args.join(' '))
   set(draftCwd, tool.cwd ?? '')
   set(draftDescription, tool.description)
+  set(draftGroup, tool.group || '')
   set(draftTags, tool.tags.join(', '))
   set(draftEnabled, tool.enabled)
 }
@@ -95,16 +118,102 @@ function parseTags(text: string): string[] {
     .filter(Boolean)
 }
 
+function groupTools(tools: CliTool[]): Array<{ group: string; tools: CliTool[] }> {
+  const buckets = new Map<string, CliTool[]>()
+  for (const tool of tools) {
+    const key = tool.group?.trim() || UNGROUPED_LABEL
+    const list = buckets.get(key)
+    if (list) list.push(tool)
+    else buckets.set(key, [tool])
+  }
+  const named = Array.from(buckets.entries())
+    .filter(([group]) => group !== UNGROUPED_LABEL)
+    .sort(([a], [b]) => a.localeCompare(b, 'zh-CN'))
+  const ungrouped = buckets.get(UNGROUPED_LABEL)
+  const sections = named.map(([group, items]) => ({ group, tools: items }))
+  if (ungrouped?.length) sections.push({ group: UNGROUPED_LABEL, tools: ungrouped })
+  return sections
+}
+
+function syncSettingsDraft(snapshot: RegistryState): void {
+  set(draftScanRoots, snapshot.scanRoots.join('\n'))
+  set(draftAutoScanOnStart, snapshot.autoScanOnStart)
+}
+
 async function refreshState(): Promise<void> {
   set(loading, true)
   set(error, null)
   try {
     const next = await plugin.request('cliTools.getState')
     set(state, next)
+    syncSettingsDraft(next)
   } catch (err) {
     set(error, err instanceof Error ? err.message : String(err))
   } finally {
     set(loading, false)
+  }
+}
+
+function parseScanRoots(text: string): string[] {
+  return text
+    .split(/\r?\n|;|；/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
+
+async function saveScanSettings(): Promise<void> {
+  const roots = parseScanRoots(read(draftScanRoots))
+  if (!roots.length) {
+    set(error, '至少配置一个扫描目录')
+    return
+  }
+  set(saving, true)
+  set(error, null)
+  set(notice, null)
+  try {
+    const next = await plugin.request('cliTools.setScanRoots', {
+      scanRoots: roots,
+      autoScanOnStart: read(draftAutoScanOnStart)
+    })
+    set(state, next)
+    syncSettingsDraft(next)
+    set(notice, '已保存扫描目录配置')
+  } catch (err) {
+    set(error, err instanceof Error ? err.message : String(err))
+  } finally {
+    set(saving, false)
+  }
+}
+
+async function scanConfiguredRoots(): Promise<void> {
+  set(scanning, true)
+  set(error, null)
+  set(notice, null)
+  try {
+    // Persist draft roots first so scan uses the visible config.
+    const roots = parseScanRoots(read(draftScanRoots))
+    if (roots.length) {
+      await plugin.request('cliTools.setScanRoots', {
+        scanRoots: roots,
+        autoScanOnStart: read(draftAutoScanOnStart)
+      })
+    }
+    const result = await plugin.request('cliTools.scanRoots', {
+      ...(roots.length ? { scanRoots: roots } : {})
+    })
+    set(state, result.state)
+    syncSettingsDraft(result.state)
+    const missing = result.summary.missingRoots.length
+      ? `；缺失 ${result.summary.missingRoots.length} 个目录`
+      : ''
+    set(
+      notice,
+      `扫描完成：发现 ${result.summary.discovered}，新增 ${result.summary.added}，更新 ${result.summary.updated}，跳过 ${result.summary.skipped}${missing}`
+    )
+  } catch (err) {
+    set(error, err instanceof Error ? err.message : String(err))
+  } finally {
+    set(scanning, false)
   }
 }
 
@@ -172,6 +281,7 @@ async function saveTool(): Promise<void> {
       args: parseArgs(read(draftArgs)),
       cwd: read(draftCwd).trim() || null,
       description: read(draftDescription).trim(),
+      group: read(draftGroup).trim(),
       tags: parseTags(read(draftTags)),
       enabled: read(draftEnabled)
     })
@@ -256,15 +366,27 @@ export default function Panel() {
   const isUpdatingPlugin = read(updatingPlugin)
   const pluginUpdate = read(updateCheck)
   const isUpdateCheckLoading = read(updateCheckLoading)
-  const busy = read(loading) || read(saving) || read(probing) || isUpdatingPlugin
+  const busy =
+    read(loading) || read(saving) || read(probing) || read(scanning) || isUpdatingPlugin
   const tools = snapshot?.tools ?? []
   const enabledCount = tools.filter((tool) => tool.enabled).length
+  const sections = groupTools(tools)
+  const activeGroup = read(selectedGroup)
+  const activeSection = activeGroup
+    ? sections.find((section) => section.group === activeGroup) || null
+    : null
+  const detailTools = activeSection?.tools ?? []
 
   return (
     <Stack gap="md">
       <Row justify="between" align="center">
         <Row gap="xs" align="center">
-          <Heading level={3}>Bot CLI 工具</Heading>
+          {activeGroup ? (
+            <Button size="xs" variant="ghost" disabled={busy} onPress={backToGroups}>
+              ← 分组
+            </Button>
+          ) : null}
+          <Heading level={3}>{activeGroup ? activeGroup : 'Bot CLI 工具'}</Heading>
           {pluginUpdate?.available ? (
             <Badge tone="warning">新版本 {pluginUpdate.latestVersion}</Badge>
           ) : pluginUpdate?.currentVersion ? (
@@ -289,6 +411,17 @@ export default function Panel() {
           />
           <Button size="xs" variant="ghost" disabled={busy} onPress={() => void refreshState()}>
             刷新
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={busy}
+            onPress={() => set(settingsOpen, !read(settingsOpen))}
+          >
+            扫描设置
+          </Button>
+          <Button size="xs" variant="ghost" disabled={busy} onPress={() => void scanConfiguredRoots()}>
+            {read(scanning) ? '扫描中…' : '扫描目录'}
           </Button>
           <Button size="xs" variant="ghost" disabled={busy || !tools.length} onPress={() => void probeTools()}>
             探测全部
@@ -320,6 +453,44 @@ export default function Panel() {
           <Text size="xs" muted>
             启用 {enabledCount} / 共 {tools.length} · Agent 提示：{snapshot.skillHintPath}
           </Text>
+          <Text size="xs" muted>
+            扫描目录：{snapshot.scanRoots.join(' ； ')}
+            {snapshot.autoScanOnStart ? ' · 启动自动扫描' : ''}
+          </Text>
+        </Box>
+      ) : null}
+
+      {read(settingsOpen) ? (
+        <Box background="card" padding="md" radius="md" border gap="sm">
+          <Text weight="semibold">扫描目录（可配置）</Text>
+          <Text size="xs" muted>
+            每个扫描根下的一级子目录视为一个 CLI；自动识别 exe/cmd 并写入注册表，供 Agent 直接使用。
+          </Text>
+          <Textarea
+            label="扫描根目录（每行一个）"
+            value={read(draftScanRoots)}
+            rows={3}
+            placeholder={'D:\\fm\\工具\\CLI'}
+            disabled={busy}
+            onChange={(value) => set(draftScanRoots, value)}
+          />
+          <Checkbox
+            label="启动时自动扫描（注册表为空或首次启用时）"
+            checked={read(draftAutoScanOnStart)}
+            disabled={busy}
+            onChange={(checked) => set(draftAutoScanOnStart, checked)}
+          />
+          <Row gap="xs">
+            <Button disabled={busy} onPress={() => void saveScanSettings()}>
+              保存配置
+            </Button>
+            <Button disabled={busy} onPress={() => void scanConfiguredRoots()}>
+              {read(scanning) ? '扫描中…' : '立即扫描'}
+            </Button>
+            <Button variant="ghost" disabled={busy} onPress={() => set(settingsOpen, false)}>
+              收起
+            </Button>
+          </Row>
         </Box>
       ) : null}
 
@@ -368,6 +539,13 @@ export default function Panel() {
             onChange={(value) => set(draftCwd, value)}
           />
           <Input
+            label="分组"
+            value={read(draftGroup)}
+            placeholder="例如 浏览器与抓取 / 音视频与媒体"
+            disabled={busy}
+            onChange={(value) => set(draftGroup, value)}
+          />
+          <Input
             label="标签（逗号分隔）"
             value={read(draftTags)}
             placeholder="json, finance"
@@ -402,71 +580,133 @@ export default function Panel() {
       <Stack gap="sm">
         {tools.length === 0 && !read(loading) ? (
           <Callout tone="neutral" title="还没有工具" icon="info">
-            点「添加工具」，填入可执行文件路径或 PATH 命令名。保存后 Bot 即可读取注册表。
+            点「扫描目录」自动识别配置目录（默认 D:\fm\工具\CLI）下的 CLI；或手动「添加工具」。保存后 Bot
+            即可读取注册表。
           </Callout>
         ) : null}
 
-        {tools.map((tool) => {
-          const probe = read(probes)[tool.id]
-          return (
-            <Box key={tool.id} background="card" padding="md" radius="md" border gap="sm">
-              <Row justify="between" align="start" gap="sm">
-                <Stack gap="xs">
-                  <Row gap="xs" align="center">
-                    <Text weight="semibold">{tool.name}</Text>
-                    <Badge tone={tool.enabled ? 'success' : 'neutral'}>
-                      {tool.enabled ? '启用' : '停用'}
-                    </Badge>
-                    {probe ? (
-                      <Badge tone={probe.ok ? 'success' : 'danger'}>
-                        {probe.ok ? '可达' : '异常'}
-                      </Badge>
-                    ) : null}
-                  </Row>
-                  <Text size="xs" muted>
-                    {tool.id} · {tool.command}
-                    {tool.args.length ? ` ${tool.args.join(' ')}` : ''}
-                  </Text>
-                  {tool.description ? <Text size="xs">{tool.description}</Text> : null}
-                  {tool.tags.length ? (
-                    <Text size="xs" muted>
-                      标签：{tool.tags.join(', ')}
-                    </Text>
-                  ) : null}
-                  {tool.cwd ? (
-                    <Text size="xs" muted>
-                      cwd：{tool.cwd}
-                    </Text>
-                  ) : null}
-                  {probe ? (
-                    <Text size="xs" muted>
-                      探测：{probe.detail}
-                    </Text>
-                  ) : null}
-                </Stack>
-                <Stack gap="xs">
-                  <Button size="xs" variant="ghost" disabled={busy} onPress={() => beginEdit(tool)}>
-                    编辑
-                  </Button>
-                  <Button size="xs" variant="ghost" disabled={busy} onPress={() => void toggleEnabled(tool)}>
-                    {tool.enabled ? '停用' : '启用'}
-                  </Button>
-                  <Button size="xs" variant="ghost" disabled={busy} onPress={() => void probeTools(tool.id)}>
-                    探测
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    disabled={busy}
-                    onPress={() => void removeTool(tool.id, tool.name)}
+        {!activeGroup && tools.length ? (
+          <Stack gap="sm">
+            <Text size="xs" muted>
+              点击方块进入该分组；工具列表默认不展开。
+            </Text>
+            <Box columns={2} gap="sm">
+              {sections.map((section) => {
+                const enabledInGroup = section.tools.filter((tool) => tool.enabled).length
+                return (
+                  <Box
+                    key={section.group}
+                    background="card"
+                    padding="md"
+                    radius="md"
+                    border
+                    gap="sm"
+                    minHeight={96}
                   >
-                    删除
-                  </Button>
-                </Stack>
-              </Row>
+                    <Stack gap="xs">
+                      <Text weight="semibold">{section.group}</Text>
+                      <Text size="xs" muted>
+                        {section.tools.length} 个工具 · 启用 {enabledInGroup}
+                      </Text>
+                      <Button size="sm" disabled={busy} onPress={() => openGroup(section.group)}>
+                        进入分组
+                      </Button>
+                    </Stack>
+                  </Box>
+                )
+              })}
             </Box>
-          )
-        })}
+          </Stack>
+        ) : null}
+
+        {activeGroup ? (
+          <Stack gap="sm">
+            <Row justify="between" align="center">
+              <Text size="xs" muted>
+                {detailTools.length} 个工具
+              </Text>
+              <Button size="xs" variant="ghost" disabled={busy} onPress={backToGroups}>
+                返回分组首页
+              </Button>
+            </Row>
+            {detailTools.length === 0 ? (
+              <Callout tone="neutral" title="该分组暂无工具" icon="info">
+                可能已被删除或改组。点「返回分组首页」重新选择。
+              </Callout>
+            ) : null}
+            {detailTools.map((tool) => {
+              const probe = read(probes)[tool.id]
+              return (
+                <Box key={tool.id} background="card" padding="md" radius="md" border gap="sm">
+                  <Row justify="between" align="start" gap="sm">
+                    <Stack gap="xs">
+                      <Row gap="xs" align="center">
+                        <Text weight="semibold">{tool.name}</Text>
+                        <Badge tone={tool.enabled ? 'success' : 'neutral'}>
+                          {tool.enabled ? '启用' : '停用'}
+                        </Badge>
+                        {probe ? (
+                          <Badge tone={probe.ok ? 'success' : 'danger'}>
+                            {probe.ok ? '可达' : '异常'}
+                          </Badge>
+                        ) : null}
+                      </Row>
+                      <Text size="xs" muted>
+                        {tool.id} · {tool.command}
+                        {tool.args.length ? ` ${tool.args.join(' ')}` : ''}
+                      </Text>
+                      {tool.description ? <Text size="xs">{tool.description}</Text> : null}
+                      {tool.tags.length ? (
+                        <Text size="xs" muted>
+                          标签：{tool.tags.join(', ')}
+                        </Text>
+                      ) : null}
+                      {tool.cwd ? (
+                        <Text size="xs" muted>
+                          cwd：{tool.cwd}
+                        </Text>
+                      ) : null}
+                      {probe ? (
+                        <Text size="xs" muted>
+                          探测：{probe.detail}
+                        </Text>
+                      ) : null}
+                    </Stack>
+                    <Stack gap="xs">
+                      <Button size="xs" variant="ghost" disabled={busy} onPress={() => beginEdit(tool)}>
+                        编辑
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={busy}
+                        onPress={() => void toggleEnabled(tool)}
+                      >
+                        {tool.enabled ? '停用' : '启用'}
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={busy}
+                        onPress={() => void probeTools(tool.id)}
+                      >
+                        探测
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={busy}
+                        onPress={() => void removeTool(tool.id, tool.name)}
+                      >
+                        删除
+                      </Button>
+                    </Stack>
+                  </Row>
+                </Box>
+              )
+            })}
+          </Stack>
+        ) : null}
       </Stack>
 
       {read(error) ? (
