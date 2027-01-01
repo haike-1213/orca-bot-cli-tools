@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 export const PLUGIN_ID = 'bot-cli-tools'
 
 /** Keep in sync with `orca-plugin.json` `version`. */
-export const PACKAGE_VERSION = '0.1.2'
+export const PACKAGE_VERSION = '0.1.4'
 
 export const GITHUB_REPO = 'haike-1213/orca-bot-cli-tools'
 export const REMOTE_MANIFEST_URL =

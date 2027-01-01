@@ -60,10 +60,10 @@ const requests: MockRequests = {
   'cliTools.checkUpdate': {
     ok: true,
     available: false,
-    currentVersion: '0.1.2',
-    latestVersion: '0.1.2',
+    currentVersion: '0.1.4',
+    latestVersion: '0.1.4',
     pluginKey: 'local.bot-cli-tools',
-    message: '已是最新 0.1.2',
+    message: '已是最新 0.1.4',
     checkedAt: 0
   }
 }
